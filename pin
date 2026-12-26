@@ -1,0 +1,145 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Lead-acid battery 3D model</title>
+<meta name="claude:search" content="Interactive 3D model of a lead-acid battery with a glowing hologram style. Rotate it, tap parts, open the lid, read live values, take a quiz or a spoken tour, look inside one cell and watch electrons move while discharging or charging.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+html,body{height:100%;margin:0}body{background:#0d1a30;color:#eef3ff;font-family:'Chakra Petch',sans-serif;display:flex;flex-direction:column;overflow:hidden}
+h1{font-size:1.1rem;margin:10px 14px 4px}nav{display:flex;flex-wrap:wrap;gap:6px;padding:4px 14px}
+button{font:inherit;font-size:.85rem;background:transparent;color:inherit;border:1px solid #47618f;border-radius:6px;padding:6px 10px;cursor:pointer}
+button[aria-pressed=true]{background:#ffc332;border-color:#ffc332;color:#0d1a30;font-weight:700}
+#v{flex:1;min-height:0;touch-action:none;cursor:grab}canvas{display:block}
+#info{padding:10px 14px;border-top:1px solid #2a3d63;min-height:76px}#info b{color:#46d2ff}#info p{margin:4px 0 0;color:#b4c3e0;font-size:.9rem}
+
+@media(min-width:850px){body{display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) 340px}h1,nav{grid-column:1/-1}aside{border-left:1px solid #2a3d63;min-height:0}}
+@media(max-width:849px){aside{max-height:42%}}
+aside{overflow:auto}#info{border:0}#st{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px 14px;font-size:.8rem;color:#b4c3e0}#st b{display:block;font-size:1.25rem;color:#62e6a4}
+#st input{grid-column:1/-1;accent-color:#ffc332}.x{padding:8px 14px;border-top:1px solid #2a3d63;font-size:.9rem}.x button{margin:3px 4px 3px 0}.q{color:#ffd978}
+
+body{background:radial-gradient(ellipse at 40% 55%,#153a63,#070d1c 55%,#02040a)}
+h1{letter-spacing:.06em;font-size:1.35rem;text-shadow:0 0 18px #46d2ff}h1 small{font-size:.8rem;color:#46d2ff}
+button{background:rgba(70,210,255,.07);border-color:rgba(70,210,255,.4);transition:box-shadow .2s}button:hover{box-shadow:0 0 14px #46d2ff}
+button[aria-pressed=true]{box-shadow:0 0 18px #ffc332}aside{background:rgba(10,24,48,.65);backdrop-filter:blur(10px)}#st b{text-shadow:0 0 12px #62e6a4}
+
+#tag{display:none;position:absolute;pointer-events:none;transform:translate(-50%,calc(-100% - 46px));white-space:nowrap;padding:5px 12px;border:1px solid #ff6ee0;border-radius:6px;background:rgba(20,6,30,.9);box-shadow:0 0 14px #ff2fd0;font-weight:700}
+#tag::after{content:'';position:absolute;left:50%;top:100%;width:2px;height:46px;background:#ff6ee0}
+</style></head><body>
+<h1>LEAD-ACID BATTERY <small>interactive lab</small></h1>
+<nav id="nav"></nav><div id="v"></div>
+<div id="info" aria-live="polite"><b>Drag to rotate, tap a part</b><p>Scroll or pinch to zoom. Every part has a story.</p></div>
+<aside><div id="st"><span>Voltage (12 V bank)<b id="V"></b></span><span>H₂SO₄ by mass<b id="C"></b></span><span>Density, g/cm³<b id="D"></b></span><span>State of charge<b id="Q"></b></span>
+<input id="soc" type="range" min="0" max="100" aria-label="State of charge"></div>
+<div class="x" id="pick"></div><div class="x" id="eq"></div><div class="x" id="quiz"></div></aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const v=document.getElementById('v'),info=document.getElementById('info');
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));v.appendChild(R.domElement);
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,1,.1,100);
+sc.add(new THREE.HemisphereLight(0xffffff,0x334466,.85));const dl=new THREE.DirectionalLight(0xffffff,.65);dl.position.set(3,6,5);sc.add(dl);
+const bat=new THREE.Group(),cell=new THREE.Group();sc.add(bat,cell);
+const I={case:['Plastic case','Tough, acid-resistant shell.'],lid:['Cover','Seals the battery and carries the terminals.'],cap:['Vent cap','Lets gas escape.'],neg:['Negative terminal','Connects to the negative plates.'],pos:['Positive terminal','Connects to the positive plates.'],link:['Cell connector','Joins cells in series: 6 × 2 V ≈ 12 V.'],
+Pb:['Negative plate (Pb)','Sponge lead on a grid. On discharge it gives away electrons and forms PbSO₄.'],PbO:['Positive plate (PbO₂)','Lead dioxide on a grid. On discharge it gains electrons and forms PbSO₄.'],sep:['Separator','Porous sheet: stops short circuits, lets ions pass.'],acid:['Electrolyte (H₂SO₄)','Dilute sulfuric acid. Weaker on discharge, stronger on charge.'],so:['Lead sulfate (PbSO₄)','White layer that builds up during discharge.'],e:['Electron','Travels through the wire, not through the liquid.'],load:['Load / Charger','A lamp when discharging, a charger when charging.']};
+function mesh(g,geo,color,x,y,z,key,op=1){const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:.6,transparent:op<1,opacity:op,depthWrite:op>=1}));m.position.set(x,y,z);m.userData.k=key;g.add(m);return m}
+const B=(g,w,h,d,...a)=>mesh(g,new THREE.BoxGeometry(w,h,d),...a),C=(g,r,h,...a)=>mesh(g,new THREE.CylinderGeometry(r,r,h,24),...a);
+// whole battery
+const shell=B(bat,6,2.3,2,0x304a80,0,0,0,'case'),lid=B(bat,6.15,.25,2.15,0x22335a,0,1.28,0,'lid');
+for(let i=0;i<6;i++){C(bat,.19,.16,0xffc332,-2.5+i,1.48,0,'cap');for(let j=0;j<7;j++)B(bat,.06,1.75,1.6,j%2?0x964e30:0x7d8ca5,-2.86+i+j*.12,-.1,0,j%2?'PbO':'Pb');if(i<5)B(bat,.5,.1,.3,0xf59a1e,-2+i,.95,.45,'link')}
+C(bat,.17,.45,0xb4becd,-2.55,1.62,.62,'neg');C(bat,.17,.45,0xb4becd,2.55,1.62,.62,'pos');
+B(bat,.5,.12,.05,0x46d2ff,-2.55,.9,1.02,'neg');B(bat,.5,.12,.05,0xff5f55,2.55,.9,1.02,'pos');B(bat,.12,.5,.05,0xff5f55,2.55,.9,1.02,'pos');
+// one cell
+function plate(x,col,key){B(cell,.14,2,1.6,col,x,0,0,key);for(let i=0;i<7;i++)B(cell,.16,.02,1.6,0xc8d2e1,x,-.9+i*.3,0,key);for(let i=0;i<6;i++)B(cell,.16,2,.02,0xc8d2e1,x,0,-.75+i*.3,key);B(cell,.1,.5,.25,0xb4becd,x,1.2,0,key)}
+plate(-1,0x7d8ca5,'Pb');plate(1,0x964e30,'PbO');B(cell,.08,2.05,1.7,0xe1e8f5,0,0,0,'sep',.5);
+const acid=B(cell,3,2.1,2,0x5ae6aa,0,-.05,0,'acid',.16);
+const layers=[-1.11,-.89,.89,1.11].map(x=>B(cell,.05,1.9,1.55,0xf4f1e6,x,0,0,'so',.55));
+B(cell,.05,.6,.05,0xdddddd,-1,1.7,0,'e');B(cell,.05,.6,.05,0xdddddd,1,1.7,0,'e');B(cell,2,.05,.05,0xdddddd,0,2,0,'e');
+const load=B(cell,.6,.35,.35,0xffc332,0,2,0,'load');
+const es=[...Array(7)].map(()=>mesh(cell,new THREE.SphereGeometry(.09,16,12),0x46d2ff,0,0,0,'e'));
+const ions=[...Array(30)].map((_,i)=>mesh(cell,new THREE.SphereGeometry(i%3?.045:.08,10,8),i%3?0xff7869:0xffc332,0,-.9+(i*.273%1)*1.7,-.8+(i*.414%1)*1.6,'acid'));
+function path(p){let s=p*3.2;if(s<.6)return[-1,1.4+s];s-=.6;if(s<2)return[-1+s,2];return[1,2-(s-2)]}
+// controls
+let view='bat',see=false,mode=0,level=0,ry=-.5,rx=.35,dist=13,auto=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const btns=[['Whole battery','',()=>{view='bat';dist=13},()=>view=='bat'],['One cell','',()=>{view='cell';dist=9},()=>view=='cell'],
+['See inside','',()=>{see=!see;view='bat';dist=13},()=>see],
+['Discharge','',()=>{view='cell';dist=9;mode=1;level=0},()=>view=='cell'&&mode==1],['Charge','',()=>{view='cell';dist=9;if(mode!=1)level=1;mode=-1},()=>view=='cell'&&mode==-1]];
+const nav=document.getElementById('nav'),els=btns.map(([en,vi,fn])=>{const b=document.createElement('button');b.textContent=en;b.onclick=()=>{fn();sync();info.innerHTML=`<b>${en}</b>`};nav.appendChild(b);return b});
+function sync(){els.forEach((b,i)=>b.setAttribute('aria-pressed',btns[i][3]()));bat.visible=view=='bat';cell.visible=view=='cell';
+const m=shell.material;m.transparent=see;m.opacity=see?.15:1;m.depthWrite=!see;m.needsUpdate=true;const l=lid.material;l.transparent=see;l.opacity=see?.3:1;l.depthWrite=!see;l.needsUpdate=true}
+sync();
+const pts=new Map();let moved=0,pinch=0;const ray=new THREE.Raycaster();
+v.onpointerdown=e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);if(pts.size==1)moved=0;auto=false;v.setPointerCapture(e.pointerId)};
+v.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o)return;const dx=e.clientX-o[0],dy=e.clientY-o[1];pts.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
+if(pts.size==2){const[a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)dist=Math.max(5,Math.min(22,dist*pinch/d));pinch=d;moved=99}else{ry+=dx*.008;rx=Math.max(-.2,Math.min(1.3,rx+dy*.008))}};
+v.onpointercancel=e=>{pts.delete(e.pointerId);pinch=0};
+v.onpointerup=e=>{pts.delete(e.pointerId);pinch=0;if(moved>6)return;const r=v.getBoundingClientRect();
+ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},cam);
+const hit=ray.intersectObjects((view=='bat'?bat:cell).children).find(h=>h.object.visible&&!(see&&(h.object==shell||h.object==lid))&&!(h.object==acid));
+const k=hit?hit.object.userData.k:(view=='cell'?'acid':null);if(k)show(k)};
+v.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(5,Math.min(22,dist+e.deltaY*.01))},{passive:false});
+function size(){const w=v.clientWidth,h=v.clientHeight;R.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}addEventListener('resize',size);size();
+let last=0,dd=34;requestAnimationFrame(function loop(ms){const t=ms/1000,dt=Math.min(.05,t-last);last=t;if(auto)ry+=dt*.25;
+if(mode)level=Math.max(0,Math.min(1,level+mode*dt/10));
+layers.forEach(l=>{l.visible=level>.02;l.scale.x=Math.max(.05,level*1.6)});acid.material.opacity=.3-.18*level;
+es.forEach((m,i)=>{m.visible=!!mode;let p=(t*.25+i/7)%1;if(mode<0)p=1-p;const[x,y]=path(p);m.position.set(x,y,.06)});
+load.material.color.set(mode<0?0x46d2ff:0xffc332);load.material.emissive.set(mode>0&&level<1?0x996600:0);
+ions.forEach((m,i)=>{const s=i%2?1:-1,p=(t*.15+i*.137)%1;m.position.x=mode?s*(.1+.75*(mode>0?p:1-p)):s*(.2+.6*(i*.618%1))});
+dd+=(dist-dd)*.045;const d=dd*Math.max(1,1.2/cam.aspect),ty=view=='cell'?.4:.3;
+cam.position.set(d*Math.sin(ry)*Math.cos(rx),ty+d*Math.sin(rx),d*Math.cos(ry)*Math.cos(rx));cam.lookAt(0,ty,0);R.render(sc,cam);requestAnimationFrame(loop)});
+</script><script>
+const $=i=>document.getElementById(i),side=document.querySelector('aside');side.prepend(info);
+I.eye=['Magic eye','A float that follows acid density. Green: charged. Black: needs charging. White: low electrolyte.'];
+I.rib=['Bottom ribs','Hold the plates above fallen sediment to prevent short circuits.'];
+const Q={eye:'Green eye, so the whole battery is fine? No: it checks only 1 of 6 cells.',acid:'Why measure acid density? It shows the state of charge.',Pb:'Why sponge lead? A larger surface area gives a larger current.',PbO:'During charging, is this the anode or cathode? Anode: oxidation happens here.',so:'What if the battery stays flat? PbSO₄ crystals grow hard to reverse (sulfation).',cap:'Why avoid sparks while charging? Hydrogen and oxygen can be released.',sep:'What if it breaks? The plates touch and the cell short-circuits.',link:'What does series connection increase? Voltage, not Ah capacity.',rib:'What if sediment reaches the plates? Short circuit.'};
+window.show=k=>{info.innerHTML=`<b>${I[k][0]}</b><p>${I[k][1]}</p>`+(Q[k]?`<p class="q"><strong>Tricky question:</strong> ${Q[k]}</p>`:'');side.scrollTop=0};
+const eye=C(bat,.17,.08,0x35d07f,0,1.45,.65,'eye'),caps=bat.children.filter(m=>m.userData.k=='cap');
+for(let i=0;i<12;i++)B(bat,.12,.14,1.7,0x6e7f9f,-2.75+i*.5,-1.05,0,'rib');
+[-1,0,1].forEach(x=>B(cell,.3,.14,1.8,0x6e7f9f,x,-1.15,0,'rib'));
+let open=0,u=0,tour=-1;
+function add(p,t,fn){const b=document.createElement('button');b.textContent=t;b.onclick=()=>fn(b);p.appendChild(b);return b}
+add(nav,'Open lid',b=>{open=1-open;b.textContent=open?'Close lid':'Open lid';b.setAttribute('aria-pressed',!!open);view='bat';if(open)see=true;sync()});
+add(nav,'Reset',()=>{stop();mode=0;level=0;view='bat';see=false;open=0;dist=13;ry=-.5;rx=.35;sync()});
+[['Positive plate','PbO'],['Negative plate','Pb'],['Separator','sep'],['Electrolyte','acid'],['PbSO₄','so'],['Vent cap','cap'],['Magic eye','eye'],['Connector','link'],['Ribs','rib']].forEach(([t,k])=>add($('pick'),t,()=>{view=['Pb','PbO','sep','acid','so'].includes(k)?'cell':'bat';dist=view=='cell'?9:13;if(k=='link'||k=='rib')see=true;if(k=='so'&&level<.3)level=.6;sync();show(k)}));
+$('soc').oninput=e=>{mode=0;level=1-e.target.value/100;sync()};
+const T=[['bat',0,0,0,'This is a lead acid battery. It has a tough plastic case and two terminals.'],['bat',1,1,0,'Inside, six cells are connected in series, giving about twelve volts.'],['cell',0,0,0,'Each cell has a lead plate, a lead dioxide plate, a separator, and sulfuric acid.'],['cell',0,0,1,'During discharging, electrons flow through the wire, and lead sulfate forms on both plates.'],['cell',0,0,-1,'During charging, the process is reversed, and both plates are restored.']];
+function stop(){tour=-1;speechSynthesis&&speechSynthesis.cancel()}
+function step(i){if(i>=T.length){tour=-1;return}tour=i;const[w,s,o,m,text]=T[i];view=w;see=!!s;open=o;if(m==1)level=0;if(m==-1)level=1;mode=m;dist=w=='cell'?9:13;sync();
+info.innerHTML=`<b>Tour ${i+1}/${T.length}</b><p>${text}</p>`;const next=()=>{if(tour==i)setTimeout(()=>{if(tour==i)step(i+1)},2500)};
+if(window.speechSynthesis){speechSynthesis.cancel();const a=new SpeechSynthesisUtterance(text);a.lang='en-US';a.rate=.9;a.onend=next;speechSynthesis.speak(a)}else setTimeout(next,4000)}
+add(nav,'▶ Guided tour',()=>step(0));add(nav,'Stop tour',stop);
+$('eq').innerHTML='<b>Equations</b><p>(−) Pb + SO₄²⁻ ⇌ PbSO₄ + 2e⁻<br>(+) PbO₂ + 4H⁺ + SO₄²⁻ + 2e⁻ ⇌ PbSO₄ + 2H₂O<br>Pb + PbO₂ + 2H₂SO₄ ⇌ 2PbSO₄ + 2H₂O</p><p>→ discharge, ← charge</p>';
+const qs=[['Which plate releases electrons when discharging?',['Pb','PbO₂'],0],['What happens to the acid when discharging?',['Gets stronger','Gets weaker'],1],['How many cells are in a 12 V battery?',['6','12'],0],['What forms on both plates?',['PbSO₄','PbO'],0]];
+let n=0,score=0;function quiz(msg=''){const d=$('quiz');if(n==qs.length){d.innerHTML=`<b>Score: ${score}/${n}</b><br>`;add(d,'Try again',()=>{n=score=0;quiz()});return}
+const[q,o,a]=qs[n];d.innerHTML=`<b>Quiz ${n+1}/${qs.length}</b> ${msg}<p>${q}</p>`;o.forEach((t,i)=>add(d,t,()=>{const ok=i==a;score+=ok;n++;quiz(ok?'✅ Correct':'❌ Wrong: '+o[a])}))}quiz();
+new ResizeObserver(size).observe(v);
+(function tick(){const c=1-level;u+=(open-u)*.08;lid.position.y=1.28+u*1.1;caps.forEach(m=>m.position.y=1.48+u*1.1);bat.children.forEach(m=>{if((m.userData.k=='neg'||m.userData.k=='pos')&&m.geometry.type=='CylinderGeometry')m.position.y=1.62+u*1.1});eye.position.y=1.45+u*1.1;eye.material.color.set(c>.65?0x35d07f:0x111111);
+$('V').textContent=(11.8+.8*c).toFixed(1)+' V';$('C').textContent=Math.round(16+21*c)+'%';$('D').textContent=(1.12+.16*c).toFixed(2);$('Q').textContent=Math.round(100*c)+'%';if(document.activeElement!=$('soc'))$('soc').value=100*c;requestAnimationFrame(tick)})();
+
+dl.intensity=.6;[[0x22ccff,-7,2,-4],[0xff8833,7,1,-3]].forEach(([c,x,y,z])=>{const l=new THREE.PointLight(c,.6,22);l.position.set(x,y,z);sc.add(l)});
+[...bat.children,...cell.children].forEach(m=>{m.material.metalness=.35;m.material.roughness=.38;m.userData.x=m.position.x;
+if(m.geometry.type!='SphereGeometry')m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry,30),new THREE.LineBasicMaterial({color:0x66ddff,transparent:true,opacity:['Pb','PbO','so'].includes(m.userData.k)?.18:.5,blending:THREE.AdditiveBlending})))});
+const cv=document.createElement('canvas');cv.width=cv.height=64;const g2=cv.getContext('2d'),gr=g2.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(.25,'rgba(255,255,255,.55)');gr.addColorStop(1,'rgba(255,255,255,0)');g2.fillStyle=gr;g2.fillRect(0,0,64,64);
+const tex=new THREE.CanvasTexture(cv),glow=(p,c,z)=>{const q=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,color:c,blending:THREE.AdditiveBlending,depthWrite:false}));q.scale.set(z,z,1);p.add(q);return q};
+es.forEach(m=>glow(m,0x33bbff,.75));ions.forEach((m,i)=>glow(m,i%3?0xff5544:0xffbb22,i%3?.3:.55));const halo=glow(load,0xffbb33,2.6);
+const floor=new THREE.Group();floor.position.y=-1.7;sc.add(floor);const grid=new THREE.GridHelper(30,40,0x2288bb,0x12385c);grid.material.transparent=true;grid.material.opacity=.45;floor.add(grid);
+const rings=[3.8,4.4,5.2].map((r,i)=>{const m=new THREE.Mesh(new THREE.RingGeometry(r,r+.04,90,1,0,Math.PI*(1.2+i*.3)),new THREE.MeshBasicMaterial({color:i==1?0xffc332:0x46d2ff,side:2,transparent:true,opacity:.7,blending:THREE.AdditiveBlending}));m.rotation.x=-Math.PI/2;m.position.y=.02+i*.01;floor.add(m);return m});
+const n2=700,a=new Float32Array(n2*3).map(()=>(Math.random()-.5)*36),dg=new THREE.BufferGeometry();dg.setAttribute('position',new THREE.BufferAttribute(a,3));
+const dust=new THREE.Points(dg,new THREE.PointsMaterial({map:tex,color:0x66ccff,size:.16,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));sc.add(dust);
+let boom=0,bx=0;add(nav,'Explode',b=>{boom=1-boom;b.setAttribute('aria-pressed',!!boom);view='bat';if(boom){see=true;open=1;dist=17}else{open=0;dist=13}sync()});
+(function fx(ms){const t=(ms||0)/1000;bx+=(boom-bx)*.06;if(view!='bat'&&boom){boom=0;open=0}
+bat.children.forEach(m=>{if(m!=shell&&m!=lid)m.position.x=m.userData.x*(1+.38*bx)});shell.visible=bx<.5;
+rings.forEach((r,i)=>r.rotation.z=t*(i%2?-.35:.25)*(i+1)*.6);dust.rotation.y=t*.02;halo.visible=mode!=0;halo.material.color.set(mode<0?0x33bbff:0xffbb33);halo.scale.setScalar(2.4+.35*Math.sin(t*7));requestAnimationFrame(fx)})();
+
+v.style.position='relative';const tagEl=document.createElement('div');tagEl.id='tag';v.appendChild(tagEl);
+const pick=$('pick');info.after(pick);pick.prepend(Object.assign(document.createElement('div'),{innerHTML:'<b>Find a part</b>'}));
+let sel=null,marks=[];const base=window.show;
+function clearSel(){marks.forEach(o=>o.parent.remove(o));marks=[];sel=null;tagEl.style.display='none';pick.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',false))}
+window.show=k=>{clearSel();base(k);sel=k;const g=view=='bat'?bat:cell;if(view=='bat'&&!['case','lid','cap','neg','pos','eye'].includes(k)){see=true;sync()}
+g.children.filter(m=>m.isMesh&&m.userData.k==k&&(!['pos','neg'].includes(k)||m.geometry.type=='CylinderGeometry')).forEach(m=>{const o=new THREE.Mesh(m.geometry,new THREE.MeshBasicMaterial({color:0xff2fd0,transparent:true,depthTest:false,blending:THREE.AdditiveBlending}));o.renderOrder=9;o.userData.g=g;m.add(o);marks.push(o)});
+pick.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k==k))};
+[['Case','case'],['Positive terminal','pos'],['Negative terminal','neg']].forEach(([t,k])=>add(pick,t,()=>{view='bat';dist=13;sync();show(k)}));
+['PbO','Pb','sep','acid','so','cap','eye','link','rib','case','pos','neg'].forEach((k,i)=>pick.querySelectorAll('button')[i].dataset.k=k);
+add(pick,'✕ Clear',clearSel);
+const p3=new THREE.Vector3();(function mark(ms){requestAnimationFrame(mark);if(!marks.length)return;if(!marks[0].userData.g.visible){clearSel();return}
+const many=marks.length>8;marks.forEach(o=>o.material.opacity=(many?.14:.7)+(many?.1:.3)*Math.sin((ms||0)/180));
+const m=marks[Math.floor(marks.length/2)].parent;m.getWorldPosition(p3);p3.project(cam);
+tagEl.style.display='block';tagEl.textContent=I[sel][0];tagEl.style.left=(p3.x+1)/2*v.clientWidth+'px';tagEl.style.top=(1-p3.y)/2*v.clientHeight+'px'})();
+</script></body></html>
